@@ -1,0 +1,55 @@
+name: download
+
+on:
+  workflow_dispatch:
+    inputs:
+      chat_id:
+        description: "Telegram chat to deliver the file to"
+        required: true
+      url:
+        description: "Video link"
+        required: true
+      request_id:
+        description: "Opaque id for this request (logging only)"
+        required: false
+
+permissions:
+  contents: read
+
+# One download at a time per chat: a second link from the same chat waits
+# instead of running alongside the first.
+concurrency:
+  group: dl-${{ inputs.chat_id }}
+  cancel-in-progress: false
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install yt-dlp
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade "yt-dlp[default,curl-cffi]"
+          yt-dlp --version
+          ffmpeg -version | head -1
+
+      - name: Download and deliver
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          VIDEO_URL: ${{ inputs.url }}
+          MAX_UPLOAD_BYTES: "50331648"
+          MAX_DURATION_SEC: "600"
+          TOTAL_BUDGET_SEC: "660"
+        run: python bot/download.py
