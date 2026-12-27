@@ -25,6 +25,8 @@ Every outcome gets a message in the chat, in Egyptian Arabic:
 | --- | --- |
 | Link accepted | "تمام، استلمت اللينك. بدأت أنزّله" |
 | Video downloaded | the file, with title, size, and the quality if it was lowered |
+| Right after the video | the same sound as a separate `mp3`, named after the video, with the caption "الصوت لوحده (mp3)" |
+| Audio extraction fails, or the mp3 alone would pass 50 MB | one plain line saying so - the video still arrived |
 | Longer than 10 minutes | the real length, and that the cap is 10 minutes |
 | Bigger than 50 MB even at the lowest quality | the size, and that Telegram caps bot uploads at 50 MB |
 | YouTube refuses (bot check on datacenter IPs) | that YouTube refused, and that cookies or a paid provider would fix it |
@@ -92,9 +94,9 @@ bot/download.py           the GitHub Actions job: yt-dlp, size cap, Telegram upl
 
 | Link | Result |
 | --- | --- |
-| `facebook.com/facebook/videos/...` | 5.4 MB mp4 delivered |
-| `youtube.com/watch?v=...` | 21 MB 720p mp4 delivered |
-| `vt.tiktok.com/...` (two different links) | 4.5 MB and 2.3 MB delivered |
+| `facebook.com/facebook/videos/...` | video 5.4 MB + audio 1.19 MB |
+| `youtube.com/watch?v=...` | video 21.1 MB (720p) + audio 3.41 MB |
+| `vt.tiktok.com/...` | video 4.5 MB + audio 0.96 MB |
 
 All three went through the real path: Telegram -> Worker -> GitHub Actions -> yt-dlp -> Telegram.
 Nothing was faked or downloaded on a laptop.
@@ -106,7 +108,12 @@ Notes from the build:
 * TikTok sometimes exposes a single format with no height; the downloader falls back to
   "best single file, else best video + audio" and merges with ffmpeg.
 * The runner image does not ship ffmpeg, so the workflow installs it with apt. Without it
-  the two TikTok streams download and then fail to merge.
+  the two TikTok streams download and then fail to merge, and the mp3 cannot be made.
+* YouTube is not reliable on these IPs on its own: the same link worked twice and then
+  refused with "Failed to extract any player response". The workflow now starts a PO
+  token provider (bgutil) on localhost before the download, and YouTube has worked on
+  every run since. The step is best effort: if it fails the download still runs and the
+  chat gets the honest refusal instead of a wrong file.
 
 ## Privacy
 
