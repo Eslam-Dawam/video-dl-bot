@@ -128,7 +128,11 @@ def supported(url):
 
 
 def run(args, timeout):
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError as exc:
+        log("command missing:", args[0], repr(exc))
+        return subprocess.CompletedProcess(args, 127, "", f"missing executable: {args[0]}")
 
 
 def tail(text, n=1200):
