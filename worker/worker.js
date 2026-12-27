@@ -106,6 +106,33 @@ async function onUpdate(request, env, ctx) {
     return ok();
   }
 
+  // One download at a time: GitHub cancels an older queued run in the same
+  // concurrency group, which would drop a link without telling anyone. So
+  // check first and say so plainly instead of queueing into a silent drop.
+  const busy = await fetch(
+    `https://api.github.com/repos/${repo}/actions/runs?per_page=5`,
+    {
+      headers: {
+        Authorization: `Bearer ${env.GH_TOKEN}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "video-grabber-worker",
+      },
+    }
+  );
+  if (busy.ok) {
+    const runs = await busy.json();
+    const active = (runs.workflow_runs || []).some(
+      (r) => r.status === "queued" || r.status === "in_progress" || r.status === "waiting"
+    );
+    if (active) {
+      ctx.waitUntil(
+        sendMessage(env, chatId, "في فيديو بيتحمّل دلوقتي. ابعت اللينك ده تاني أول ما يخلص، عشان مفيش اتنين في نفس الوقت.")
+      );
+      return ok();
+    }
+  }
+
   const res = await fetch(
     `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
     {

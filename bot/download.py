@@ -369,7 +369,7 @@ def main():
     used_height = None
     last_err = ""
     for height in candidates:
-        est = estimate(meta, height)
+        est = estimate(meta, height) if height else None
         if est and est > MAX_BYTES:
             log("skip", height, "estimate", est)
             continue
