@@ -210,15 +210,32 @@ def read_meta(url):
             continue
         if res.returncode == 0 and res.stdout.strip():
             try:
-                return json.loads(res.stdout), ""
+                meta = json.loads(res.stdout)
             except json.JSONDecodeError:
                 last_err = "bad json"
                 continue
+            if usable(meta) or len(variants) == 1:
+                return meta, ""
+            log("metadata had no playable stream, retrying with another client")
+            last_err = "no playable stream"
+            continue
         last_err = tail(res.stderr) or tail(res.stdout)
         log("meta attempt failed:", last_err[-400:])
         if "sign in to confirm" in last_err.lower() or "private" in last_err.lower():
             break
     return None, last_err
+
+
+def usable(meta):
+    """True when the metadata carries at least one directly downloadable video stream."""
+    for fmt in meta.get("formats") or []:
+        if fmt.get("vcodec") in (None, "none"):
+            continue
+        if not str(fmt.get("protocol", "")).startswith("http"):
+            continue
+        if fmt.get("height") or fmt.get("filesize") or fmt.get("filesize_approx"):
+            return True
+    return False
 
 
 def video_heights(meta):
@@ -301,7 +318,10 @@ def download(url, meta, height):
     else:
         # Sites that do not expose a height (Facebook often does not):
         # take the best single file, else best video+audio, capped by max-filesize.
-        selector = "b[ext=mp4]/b/bv*[ext=mp4]+ba[ext=m4a]/bv*+ba"
+        selector = (
+            "b[protocol^=http][ext=mp4]/b[protocol^=http]/"
+            "bv*[protocol^=http]+ba[protocol^=http]/b/bv*+ba"
+        )
         out = WORK / "out-best.mp4"
     args = [YTDLP] + BASE_ARGS + [
         "-f", selector,
