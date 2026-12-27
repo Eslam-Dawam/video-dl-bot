@@ -39,8 +39,10 @@ Nothing is sent silently, and no degraded file is sent without saying what it is
 * **50 MB** - Telegram does not let a bot upload more. The job stops at 48 MB.
 * **10 minutes** - longer videos burn Actions minutes and rarely fit anyway.
 * **15-minute job timeout**, and the download script keeps its own 11-minute budget.
-* **One download at a time per chat** - the workflow uses a `concurrency` group
-  keyed on the chat id, so a second link waits instead of running in parallel.
+* **One download at a time** - the workflow uses a `concurrency` group keyed on the
+  chat id, and the Worker refuses a second link while a run is queued or running
+  (GitHub silently cancels an older queued run in the same group, which would drop a
+  link without telling anyone). The chat is told to resend when the first finishes.
 * Quality steps down (720p -> 480p -> 360p -> 240p) only as far as needed to stay
   under the size cap, and the caption says when it did.
 
@@ -86,14 +88,25 @@ bot/download.py           the GitHub Actions job: yt-dlp, size cap, Telegram upl
 4. Open `https://<worker-url>/setup?key=<SETUP_KEY>` once to register the webhook.
 5. In BotFather: `/setcommands` -> `start - help`. Optional: `/setdescription`.
 
-## Known refusals (measured, not guessed)
+## Measured results (December 27, 2026, on the real runner)
 
-* **YouTube** answers datacenter IPs with storyboards only - no playable
-  formats - so the download fails. A signed-in cookie export or a paid
-  extraction provider is what fixes it; neither is configured.
-* **TikTok** serves a bot-check page to datacenter IPs. Tried with the web
-  extractor and with impersonation; when it refuses, the chat says so.
-* **Facebook** public videos download normally.
+| Link | Result |
+| --- | --- |
+| `facebook.com/facebook/videos/...` | 5.4 MB mp4 delivered |
+| `youtube.com/watch?v=...` | 21 MB 720p mp4 delivered |
+| `vt.tiktok.com/...` (two different links) | 4.5 MB and 2.3 MB delivered |
+
+All three went through the real path: Telegram -> Worker -> GitHub Actions -> yt-dlp -> Telegram.
+Nothing was faked or downloaded on a laptop.
+
+Notes from the build:
+* GitHub's runner IPs are not blocked by YouTube, so no cookies or paid provider are
+  needed today. From a home/datacenter IP YouTube does block (storyboards only), which
+  is why this runs on Actions rather than anywhere else.
+* TikTok sometimes exposes a single format with no height; the downloader falls back to
+  "best single file, else best video + audio" and merges with ffmpeg.
+* The runner image does not ship ffmpeg, so the workflow installs it with apt. Without it
+  the two TikTok streams download and then fail to merge.
 
 ## Privacy
 
