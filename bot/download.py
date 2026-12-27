@@ -262,6 +262,29 @@ def estimate(meta, height):
 
 # ---------------------------------------------------------------- download
 
+def merge_fragments(base):
+    """yt-dlp sometimes leaves the two streams on disk when its own merge fails."""
+    vids = sorted(WORK.glob(f"{base}.f*.mp4")) + sorted(WORK.glob(f"{base}.f*.webm"))
+    auds = sorted(WORK.glob(f"{base}.f*.m4a")) + sorted(WORK.glob(f"{base}.f*.webm"))
+    if not vids:
+        return None
+    out = WORK / f"{base}-merged.mp4"
+    for extra in (["-c", "copy"], ["-c:v", "copy", "-c:a", "aac"]):
+        cmd = ["ffmpeg", "-y", "-loglevel", "error", "-i", str(vids[0])]
+        if auds:
+            cmd += ["-i", str(auds[0])]
+        cmd += extra + ["-movflags", "+faststart", str(out)]
+        try:
+            res = run(cmd, timeout=180)
+        except subprocess.TimeoutExpired:
+            continue
+        if res.returncode == 0 and out.exists() and out.stat().st_size > 0:
+            log("merged fragments with ffmpeg:", out.name, out.stat().st_size)
+            return out
+        log("ffmpeg merge failed:", tail(res.stderr, 300))
+    return None
+
+
 def download(url, meta, height):
     if height:
         selector = (
@@ -332,6 +355,9 @@ def main():
         candidates = [h for h in (720, 480, 360, 240) if h <= max(heights)] or [max(heights)]
     else:
         candidates = [None]
+    # Last resort: no height filter at all, for sites that do not expose one
+    # (TikTok often reports no height on its only format).
+    candidates = candidates + [None]
 
     say(f"⬇️ بدأت أنزّل: {title[:120]}" + (f"\n(المدة {int(duration // 60)}:{int(duration % 60):02d})" if duration else ""))
 
@@ -346,6 +372,8 @@ def main():
         if remaining() < 90:
             stop("⏱ التحميل أخد وقت أطول من المسموح في الجلسة الواحدة. جرّب تاني.")
         path, err = download(url, meta, height)
+        if not path:
+            path = merge_fragments(f"out-{height}" if height else "out-best")
         if path:
             size = path.stat().st_size
             if size <= MAX_BYTES:
