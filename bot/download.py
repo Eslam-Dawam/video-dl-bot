@@ -156,7 +156,7 @@ TIKTOK_BOT = (
 def explain(err, url):
     e = (err or "").lower()
     host = host_of(url)
-    if "sign in to confirm" in e or "not a bot" in e:
+    if "sign in to confirm" in e or "not a bot" in e or "failed to extract any player response" in e:
         return YOUTUBE_BOT
     if "private video" in e or "private" in e and "video" in e:
         return "الفيديو خاص (Private)، مش متاح للتحميل من غير حساب صاحبه."

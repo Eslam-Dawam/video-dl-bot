@@ -46,6 +46,17 @@ jobs:
           yt-dlp --version
           ffmpeg -version | head -1
 
+      - name: PO token provider for YouTube (best effort)
+        continue-on-error: true
+        run: |
+          python -m pip install --upgrade bgutil-ytdlp-pot-provider || true
+          git clone --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /tmp/bgutil || true
+          cd /tmp/bgutil/server && npm install --no-audit --no-fund || true
+          npx tsc || true
+          nohup node build/main.js --port 4416 > /tmp/pot.log 2>&1 &
+          sleep 4
+          curl -s -m 5 http://127.0.0.1:4416/ping && echo "pot provider up" || echo "pot provider not up"
+
       - name: Download and deliver
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
