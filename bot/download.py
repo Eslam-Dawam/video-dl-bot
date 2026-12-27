@@ -321,6 +321,58 @@ def download(url, meta, height):
     return None, tail(res.stderr) or tail(res.stdout)
 
 
+def safe_name(title, limit=60):
+    name = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", title or "").strip()
+    name = re.sub(r"\s+", " ", name)
+    return (name[:limit].strip() or "audio")
+
+
+def send_audio_only(video_path, title, duration):
+    """Same job, same chat: pull the sound out of the file we just sent."""
+    mp3 = WORK / "audio.mp3"
+    try:
+        res = run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-i", str(video_path), "-vn",
+             "-c:a", "libmp3lame", "-b:a", "128k", "-metadata", f"title={title[:120]}", str(mp3)],
+            timeout=240,
+        )
+    except Exception as exc:  # noqa: BLE001
+        log("audio extract error:", repr(exc))
+        say("🎬 الفيديو وصل.\n🔇 بس حصل خطأ وأنا بفصل الصوت، فمفيش ملف صوت المرة دي.")
+        return
+    if res.returncode != 0 or not mp3.exists() or mp3.stat().st_size == 0:
+        log("audio extract failed:", tail(res.stderr, 400))
+        say("🎬 الفيديو وصل.\n🔇 بس معرفتش أطلع الصوت لوحده من الفيديو ده.")
+        return
+
+    asize = mp3.stat().st_size
+    if asize > MAX_BYTES:
+        say(
+            f"🎬 الفيديو وصل.\n🔇 الصوت لوحده حجمه {human_size(asize)}، أكبر من حد تيليجرام (50 ميجا)، "
+            "فمش هبعته بدل ما أبعته ناقص."
+        )
+        return
+
+    fname = safe_name(title) + ".mp3"
+    res = tg(
+        "sendAudio",
+        {
+            "chat_id": CHAT_ID,
+            "caption": "🎵 الصوت لوحده (mp3)",
+            "title": title[:64],
+            "duration": str(int(duration)) if duration else "",
+            "filename": fname,
+        },
+        files={"audio": (fname, mp3.read_bytes(), "audio/mpeg")},
+        timeout=420,
+    )
+    if not res.get("ok"):
+        log("sendAudio failed:", json.dumps(res)[:400])
+        say("🎬 الفيديو وصل.\n🔇 بس تيليجرام رفض ملف الصوت، فملقيتش طريقة أبعته.")
+    else:
+        log("audio sent:", asize)
+
+
 def human_size(n):
     return f"{n / (1024 * 1024):.1f} ميجا"
 
@@ -440,6 +492,8 @@ def main():
                     "محتاج جودة أقل أو تقسيم على أجزاء."
                 )
             stop("❌ نزّلت الفيديو لكن تيليجرام رفض الاستلام.\n" + (res2.get("description") or "")[:300])
+
+    send_audio_only(file_path, title, duration)
     log("done")
 
 
